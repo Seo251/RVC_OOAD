@@ -1,4 +1,5 @@
 @startuml
+!include korean-font.puml
 title System Operations - RVC Controller Boundary
 
 left to right direction

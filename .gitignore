@@ -15,6 +15,9 @@ CMakeFiles/
 compile_commands.json
 Testing/
 
+# Local PlantUML render toolchain (JDK + plantuml.jar)
+.tools/
+
 # Python generated files
 __pycache__/
 *.pyc

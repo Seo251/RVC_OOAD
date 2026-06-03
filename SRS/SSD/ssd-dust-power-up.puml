@@ -1,0 +1,44 @@
+@startuml
+!include ../_korean-font.puml
+title SSD - Dust Power-Up Cleaning
+
+skinparam actorStyle awesome
+
+box "External Actors"
+actor "Dust Sensor" as DustSensor
+actor "Front Sensor" as FrontSensor
+actor Motor
+actor Cleaner
+actor Timer
+end box
+
+box "System Boundary"
+participant ":System" as System
+end box
+
+DustSensor -> System: DustDetected()
+System -> Cleaner: PowerUp()
+System -> Timer: StartPowerUpTimer(3)
+note right of System
+  Motor keeps Forward.
+  The robot keeps moving while
+  power-up cleaning is active.
+end note
+
+FrontSensor -> System: FrontPathClear()
+System -> Motor: Forward()
+
+alt no event during 3 seconds
+  Timer -> System: PowerUpTimerExpired()
+  System -> Cleaner: TurnOn()
+else dust detected again during power-up
+  DustSensor -> System: DustDetected()
+  System -> Timer: RestartPowerUpTimer(3)
+  System -> Cleaner: PowerUp()
+else front obstacle detected before timeout
+  FrontSensor -> System: FrontObstacleDetected()
+  System -> Timer: CancelPowerUpTimer()
+  System -> Cleaner: TurnOff()
+  System -> System: enter AvoidingObstacle
+end
+@enduml

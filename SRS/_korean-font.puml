@@ -1,0 +1,8 @@
+' Include immediately after @startuml (UTF-8 Korean on Windows)
+skinparam defaultFontName Malgun Gothic
+skinparam noteFontName Malgun Gothic
+skinparam classFontName Malgun Gothic
+skinparam actorFontName Malgun Gothic
+skinparam participantFontName Malgun Gothic
+skinparam titleFontName Malgun Gothic
+skinparam legendFontName Malgun Gothic

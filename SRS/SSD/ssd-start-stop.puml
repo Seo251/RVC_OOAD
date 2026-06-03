@@ -1,0 +1,38 @@
+@startuml
+!include ../_korean-font.puml
+title SSD - Start and Stop Cleaning
+
+skinparam actorStyle awesome
+
+box "External Actors"
+actor User
+actor "Front Sensor" as FrontSensor
+actor Motor
+actor Cleaner
+actor Timer
+end box
+
+box "System Boundary"
+participant ":System" as System
+end box
+
+== Start from power off ==
+User -> System: PressPowerButton()
+System -> FrontSensor: RequestFrontCheck()
+
+alt front path is clear
+  FrontSensor -> System: FrontPathClear()
+  System -> Motor: Forward()
+  System -> Cleaner: TurnOn()
+else front obstacle is detected
+  FrontSensor -> System: FrontObstacleDetected()
+  System -> Timer: CancelPowerUpTimer()
+  System -> Cleaner: TurnOff()
+end
+
+== Stop while power on ==
+User -> System: PressPowerButton()
+System -> Timer: CancelPowerUpTimer()
+System -> Motor: Stop()
+System -> Cleaner: TurnOff()
+@enduml

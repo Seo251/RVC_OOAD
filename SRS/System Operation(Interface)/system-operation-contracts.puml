@@ -1,0 +1,52 @@
+@startuml
+!include ../_korean-font.puml
+title System Operations - RVC Controller Boundary
+
+left to right direction
+skinparam packageStyle rectangle
+
+' [CHG-001] Right Sensor 제거: Side Sensors -> Left Sensor, SideSensorUpdated(leftBlocked)
+actor User
+actor "Front Sensor" as FrontSensor
+actor "Left Sensor" as LeftSensor
+actor "Dust Sensor" as DustSensor
+actor Timer
+actor Motor
+
+rectangle "rvc_controller boundary" {
+  usecase "PressPowerButton()" as OpPower
+  usecase "FrontObstacleDetected()" as OpFrontObstacle
+  usecase "FrontPathClear()" as OpFrontClear
+  usecase "SideSensorUpdated(leftBlocked)" as OpSide
+  usecase "DustDetected()" as OpDust
+  usecase "PowerUpTimerExpired()" as OpTimer
+  usecase "MotionCompleted(motion)" as OpMotion
+}
+
+User --> OpPower
+FrontSensor --> OpFrontObstacle
+FrontSensor --> OpFrontClear
+LeftSensor --> OpSide
+DustSensor --> OpDust
+Timer --> OpTimer
+Motor --> OpMotion
+
+note right of OpPower
+Highest priority when powered on:
+stop motor, cleaner off, cancel timer.
+end note
+
+note bottom of OpFrontObstacle
+Higher priority than dust and timer.
+Enters obstacle avoidance immediately.
+Also re-checks front after the fallback
+right turn: still blocked => dead-end =>
+TurnLeft (restore heading) then Backward
+(avoids reversing into the left obstacle).
+end note
+
+note bottom of OpDust
+Ignored during obstacle avoidance.
+Resets timer during active power-up.
+end note
+@enduml
