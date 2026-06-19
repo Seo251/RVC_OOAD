@@ -11,7 +11,19 @@ from rvc_client import RvcClient
 
 
 CELL_SIZE = 32
-GRID_SIZE = 12
+GRID_SIZE = 10
+
+# Robot's initial cell and heading, matching the assignment map (green "1" cell
+# at the bottom-left, facing north). The simulator starts on an empty map with
+# only the robot placed here; pressing Load Map brings in the full obstacle/dust
+# layout from DEFAULT_MAP_PATH.
+START_ROBOT = (1, GRID_SIZE - 1)
+START_HEADING = (0, -1)
+
+# Pre-built map that reproduces the assignment photo (10x10 walled room with the
+# obstacle/dust layout). Load Map opens the file dialog already pointed at this
+# file so it can be selected directly.
+DEFAULT_MAP_PATH = Path(__file__).resolve().parent / "maps" / "default_map.json"
 
 # Every simulation tick equals one second. A Forward / Backward / TurnLeft /
 # TurnRight motion is animated as exactly one tick, so the user sees the robot
@@ -51,8 +63,8 @@ class SimulatorUi:
         self.client = RvcClient()
         self.obstacles: set[tuple[int, int]] = set()
         self.dust: set[tuple[int, int]] = set()
-        self.robot = (GRID_SIZE // 2, GRID_SIZE // 2)
-        self.heading = (0, -1)
+        self.robot = START_ROBOT
+        self.heading = START_HEADING
         self.snapshot: dict[str, object] = {}
 
         # Counters track how many controller-side events the UI has already
@@ -496,7 +508,14 @@ class SimulatorUi:
         Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def load_map(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        # Keep the file picker, but open it already pointed at the pre-built
+        # default map so the assignment layout can be selected in one click.
+        maps_dir = DEFAULT_MAP_PATH.parent
+        path = filedialog.askopenfilename(
+            filetypes=[("JSON", "*.json")],
+            initialdir=str(maps_dir) if maps_dir.exists() else None,
+            initialfile=DEFAULT_MAP_PATH.name,
+        )
         if not path:
             return
         data = json.loads(Path(path).read_text(encoding="utf-8"))
