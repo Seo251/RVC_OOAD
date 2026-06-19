@@ -25,6 +25,15 @@ START_HEADING = (0, -1)
 # file so it can be selected directly.
 DEFAULT_MAP_PATH = Path(__file__).resolve().parent / "maps" / "default_map.json"
 
+# Dust suction model (assignment change): each dust cell starts at DUST_VALUE and
+# loses DUST_DECREMENT only when the robot *moves through* it (Forward / Backward).
+# In-place rotation (TurnLeft / TurnRight / Turn180CW / Turn180CCW) must NOT change
+# the value. With 100 / -50 a cell therefore needs two passes to be cleaned: one on
+# the forward sweep and one on the backward sweep, so dust is not removed by Boost
+# alone and must be revisited on the way back.
+DUST_VALUE = 100
+DUST_DECREMENT = 50
+
 # Every simulation tick equals one second. A Forward / Backward / TurnLeft /
 # TurnRight motion is animated as exactly one tick, so the user sees the robot
 # move at one cell per second.
@@ -62,7 +71,9 @@ class SimulatorUi:
         self.root.title("RVC Controller Simulator")
         self.client = RvcClient()
         self.obstacles: set[tuple[int, int]] = set()
-        self.dust: set[tuple[int, int]] = set()
+        # Dust is value-based now: cell -> remaining value (multiples of
+        # DUST_DECREMENT). A cell is fully cleaned and removed once it reaches 0.
+        self.dust: dict[tuple[int, int], int] = {}
         self.robot = START_ROBOT
         self.heading = START_HEADING
         self.snapshot: dict[str, object] = {}
@@ -305,8 +316,11 @@ class SimulatorUi:
         #    one cell per tick regardless of whether dust was detected.
         cleaning = self.snapshot.get("cleaningState")
         if cleaning in ("CleaningForward", "PowerUpCleaning"):
+            # Report dust while the cell still has value. The actual -50 suction
+            # is applied in move_robot when the robot steps onto the cell, so the
+            # value is not cleared here; a cell keeps triggering detection until
+            # it has been driven through enough times to reach 0.
             if self.robot in self.dust:
-                self.dust.discard(self.robot)
                 if self.send("dustDetected") is None:
                     return
             self.send_front_sensor_from_map()
@@ -396,6 +410,16 @@ class SimulatorUi:
         if next_cell in self.obstacles:
             return
         self.robot = next_cell
+        # Suction happens only on a real move (Forward / Backward). Rotation never
+        # calls move_robot, so a spin in place leaves the dust value untouched.
+        self.vacuum_dust(next_cell)
+
+    def vacuum_dust(self, cell: tuple[int, int]) -> None:
+        if cell not in self.dust:
+            return
+        self.dust[cell] -= DUST_DECREMENT
+        if self.dust[cell] <= 0:
+            del self.dust[cell]
 
     # ------------------------------------------------------------------
     # Status / drawing
@@ -419,7 +443,7 @@ class SimulatorUi:
         lines.append(
             f"Front blocked: {self.is_cell_blocked(front_cell)}"
         )
-        lines.append(f"Front dust: {front_cell in self.dust}")
+        lines.append(f"Front dust: {self.dust.get(front_cell, 0)}")
         if snapshot.get("cleaningState") == "PowerUpCleaning":
             lines.append("** BOOSTER UP CLEANING **")
 
@@ -431,15 +455,15 @@ class SimulatorUi:
             self.obstacles.remove(cell)
         else:
             self.obstacles.add(cell)
-            self.dust.discard(cell)
+            self.dust.pop(cell, None)
         self.draw()
 
     def toggle_dust(self, event: tk.Event) -> None:
         cell = (event.x // CELL_SIZE, event.y // CELL_SIZE)
         if cell in self.dust:
-            self.dust.remove(cell)
+            del self.dust[cell]
         else:
-            self.dust.add(cell)
+            self.dust[cell] = DUST_VALUE
             self.obstacles.discard(cell)
         self.draw()
 
@@ -453,10 +477,18 @@ class SimulatorUi:
                 if (x, y) in self.obstacles:
                     fill = "gray30"
                 elif (x, y) in self.dust:
-                    fill = "gold"
+                    # Full value -> bright gold, partially cleaned -> pale gold.
+                    fill = "gold" if self.dust[(x, y)] >= DUST_VALUE else "khaki"
                 self.canvas.create_rectangle(
                     left, top, left + CELL_SIZE, top + CELL_SIZE, fill=fill
                 )
+                if (x, y) in self.dust:
+                    self.canvas.create_text(
+                        left + CELL_SIZE // 2,
+                        top + CELL_SIZE // 2,
+                        text=str(self.dust[(x, y)]),
+                        fill="gray20",
+                    )
 
         rx, ry = self.robot
         robot_color = "dodgerblue"
@@ -503,7 +535,8 @@ class SimulatorUi:
             "robot": list(self.robot),
             "heading": list(self.heading),
             "obstacles": [list(cell) for cell in sorted(self.obstacles)],
-            "dust": [list(cell) for cell in sorted(self.dust)],
+            # [x, y, value] so partially cleaned dust round-trips through save.
+            "dust": [[x, y, value] for (x, y), value in sorted(self.dust.items())],
         }
         Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -526,7 +559,12 @@ class SimulatorUi:
         heading = tuple(data.get("heading", (0, -1)))  # type: ignore[arg-type]
         self.heading = heading if heading in HEADING_NAMES else (0, -1)
         self.obstacles = {tuple(item) for item in data.get("obstacles", [])}
-        self.dust = {tuple(item) for item in data.get("dust", [])}
+        # Accept both [x, y] (legacy / hand-written maps -> full value) and
+        # [x, y, value] (saved maps with partial dust).
+        self.dust = {}
+        for item in data.get("dust", []):
+            cell = (item[0], item[1])
+            self.dust[cell] = int(item[2]) if len(item) >= 3 else DUST_VALUE
         self.pending_motion_complete = None
         self.draw()
 
@@ -721,13 +759,13 @@ class SimulatorUi:
         for cell in payload.pop("_visualAddObstacles", []):
             obstacle = tuple(cell)  # type: ignore[arg-type]
             self.obstacles.add(obstacle)
-            self.dust.discard(obstacle)
+            self.dust.pop(obstacle, None)
         for cell in payload.pop("_visualAddDust", []):
             dust = tuple(cell)  # type: ignore[arg-type]
-            self.dust.add(dust)
+            self.dust[dust] = DUST_VALUE
             self.obstacles.discard(dust)
         for cell in payload.pop("_visualRemoveDust", []):
-            self.dust.discard(tuple(cell))  # type: ignore[arg-type]
+            self.dust.pop(tuple(cell), None)  # type: ignore[arg-type]
         self.draw()
 
     def send_visual_front_sensor_from_map(self) -> dict[str, object] | None:
